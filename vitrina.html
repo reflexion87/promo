@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Витрина</title>
+<style>
+  html, body { margin:0; padding:0; width:100%; height:100%; background:#000; overflow:hidden; cursor:none; }
+  #player { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; background:#000; }
+  #status { position:absolute; right:16px; bottom:12px; color:#dfe3e8; background:rgba(0,0,0,.55);
+    font:16px/1.4 sans-serif; padding:6px 12px; border-radius:8px; display:none; max-width:70%; z-index:5; }
+  #status.err { color:#ffd2d2; }
+  #corner { position:absolute; top:0; right:0; width:120px; height:120px; z-index:6; }
+  #panel { position:absolute; inset:0; display:none; align-items:center; justify-content:center;
+    background:rgba(0,0,0,.82); z-index:10; font-family:sans-serif; }
+  #panel .box { background:#1b1f24; color:#eef1f4; padding:28px 32px; border-radius:14px; min-width:420px; }
+  #panel h2 { margin:0 0 18px; font-size:20px; font-weight:600; }
+  #panel label { display:block; margin:14px 0 6px; font-size:14px; color:#aab3bd; }
+  #panel input { width:100%; box-sizing:border-box; padding:10px 12px; font-size:16px;
+    border:1px solid #3a434d; border-radius:8px; background:#101418; color:#eef1f4; }
+  #panel .row { display:flex; gap:10px; margin-top:20px; }
+  #panel button { flex:1; padding:10px 14px; font-size:15px; border:0; border-radius:8px;
+    background:#3f8cff; color:#fff; cursor:pointer; }
+  #panel button.sec { background:#2c333b; }
+  #panel .hint { margin-top:16px; font-size:13px; color:#8b949e; line-height:1.5; }
+</style>
+</head>
+<body>
+  <video id="player" playsinline></video>
+  <div id="status"></div>
+  <div id="corner"></div>
+  <div id="panel">
+    <div class="box">
+      <h2>Настройки витрины</h2>
+      <label>Адрес config.json</label>
+      <input id="cfgUrl" placeholder="https://example.com/config.json">
+      <label>Время ежедневного обновления</label>
+      <input id="cfgTime" placeholder="06:00">
+      <div class="row">
+        <button id="cfgSave">Сохранить и обновить</button>
+        <button id="cfgClose" class="sec">Закрыть</button>
+        <button id="cfgClear" class="sec">Сбросить</button>
+      </div>
+      <div class="hint">Открыть/скрыть панель — клавиша «i» или три нажатия в правом верхнем углу экрана.</div>
+    </div>
+  </div>
+<script>
+
+(function () {
+  'use strict';
+
+  var LS_KEY = 'kiosk_cfg_v1';
+  var MAX_BLOB = 600 * 1024 * 1024; // не держим в памяти файлы больше 600 МБ — играем напрямую по ссылке
+
+  var cfg = { configUrl: '', updateTime: '06:00' };
+  var playlist = [];
+  var idx = 0;
+  var currentBlobUrl = null;
+  var lastUpdateDay = '';
+  var busy = false;
+
+  var video = document.getElementById('player');
+  var statusEl = document.getElementById('status');
+  var panel = document.getElementById('panel');
+  var inUrl = document.getElementById('cfgUrl');
+  var inTime = document.getElementById('cfgTime');
+  var btnSave = document.getElementById('cfgSave');
+  var btnClear = document.getElementById('cfgClear');
+
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function todayStr() {
+    var d = new Date();
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  }
+  function timeStr() {
+    var d = new Date();
+    return pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+
+  var statusTimer = null;
+  function setStatus(text, sticky) {
+    statusEl.textContent = timeStr() + '  ' + text;
+    statusEl.style.display = 'block';
+    if (statusTimer) clearTimeout(statusTimer);
+    if (!sticky) statusTimer = setTimeout(function () {
+      if (!statusEl.classList.contains('err')) statusEl.style.display = 'none';
+    }, 8000);
+  }
+  function hideStatus() {
+    statusEl.classList.remove('err');
+    statusEl.style.display = 'none';
+  }
+  function showError(text) {
+    statusEl.classList.add('err');
+    setStatus(text, true);
+  }
+
+  // ---- конфигурация ----
+  function loadLocal() {
+    try {
+      var raw = localStorage.getItem(LS_KEY);
+      if (raw) {
+        var c = JSON.parse(raw);
+        if (c && c.configUrl) cfg.configUrl = String(c.configUrl);
+        if (c && c.updateTime) cfg.updateTime = String(c.updateTime);
+        if (c && Array.isArray(c.videos)) playlist = c.videos.slice();
+      }
+    } catch (e) { /* пусто — играем по умолчанию */ }
+    // конфиг можно передать и через адрес: ...?cfg=https://site/config.json
+    try {
+      var m = new URLSearchParams(location.search).get('cfg');
+      if (m) {
+        cfg.configUrl = m;
+        localStorage.setItem(LS_KEY, JSON.stringify(cfg));
+      }
+    } catch (e) { /* игнорируем */ }
+  }
+
+  function saveLocal() {
+    try {
+      localStorage.setItem(LS_KEY, JSON.stringify({
+        configUrl: cfg.configUrl,
+        updateTime: cfg.updateTime,
+        videos: playlist
+      }));
+    } catch (e) { /* переполнение хранилища — не критично */ }
+  }
+
+  function normalize(list) {
+    var out = [];
+    for (var i = 0; i < list.length; i++) {
+      var it = list[i];
+      if (typeof it === 'string' && it) out.push({ name: it.split('/').pop(), url: it });
+      else if (it && it.url) out.push({ name: it.name || it.url.split('/').pop(), url: it.url });
+    }
+    return out;
+  }
+
+  function fetchConfig() {
+    var u = cfg.configUrl;
+    if (!u) return Promise.reject(new Error('адрес конфига не задан'));
+    u += (u.indexOf('?') >= 0 ? '&' : '?') + 't=' + Date.now();
+    return fetch(u, { cache: 'no-store' }).then(function (r) {
+      if (!r.ok) throw new Error('конфиг недоступен, код ' + r.status);
+      return r.json();
+    }).then(function (j) {
+      if (j && j.updateTime) cfg.updateTime = String(j.updateTime);
+      var list = j && (j.videos || j.playlist || j.files) || [];
+      return normalize(list);
+    });
+  }
+
+  // ---- предварительная загрузка видео в буфер ----
+  function preloadBlob(item) {
+    return fetch(item.url, { cache: 'force-cache' }).then(function (r) {
+      if (!r.ok) throw new Error('видео недоступно, код ' + r.status);
+      var len = Number(r.headers.get('content-length') || 0);
+      if (len && len > MAX_BLOB) return null; // слишком большой — играем потоком
+      return r.blob();
+    }).then(function (blob) {
+      if (!blob) return null;
+      return URL.createObjectURL(blob);
+    });
+  }
+
+  // ---- воспроизведение ----
+  function releaseBlob() {
+    if (currentBlobUrl) {
+      try { URL.revokeObjectURL(currentBlobUrl); } catch (e) { /* уже освобождён */ }
+      currentBlobUrl = null;
+    }
+  }
+
+  function play(i) {
+    if (!playlist.length) return;
+    idx = (i + playlist.length) % playlist.length;
+    releaseBlob();
+    video.removeAttribute('src');
+    video.src = playlist[idx].url;
+    var p = video.play();
+    if (p && p.catch) p.catch(function () {
+      // автозапуск со звуком заблокирован — пробуем без звука
+      video.muted = true;
+      var p2 = video.play();
+      if (p2 && p2.catch) p2.catch(function () {
+        showError('нажмите любую кнопку пульта, чтобы начать показ');
+      });
+    });
+    if (playlist.length > 1) video.loop = false; else video.loop = true;
+    setStatus('играет: ' + playlist[idx].name);
+  }
+
+  video.addEventListener('ended', function () {
+    if (playlist.length > 1) play(idx + 1);
+    else play(idx);
+  });
+  video.addEventListener('error', function () {
+    showError('ошибка видео, повтор через 30 с');
+    setTimeout(function () { play(idx); }, 30000);
+  });
+
+  // разблокировка звука и полноэкранного режима первым нажатием
+  function userGesture() {
+    video.muted = false;
+    var p = video.play();
+    if (p && p.catch) p.catch(function () { /* видео играет без звука */ });
+    var el = document.documentElement;
+    var fs = el.requestFullscreen || el.webkitRequestFullscreen;
+    if (fs && !document.fullscreenElement) {
+      try { fs.call(el); } catch (e) { /* не критично */ }
+    }
+    hideStatus();
+  }
+  window.addEventListener('keydown', userGesture, { once: false });
+  window.addEventListener('pointerdown', userGesture, { once: false });
+
+  // ---- ежедневное обновление ----
+  function dailyUpdate() {
+    if (busy) return;
+    if (!cfg.configUrl) { setStatus('конфиг не задан: нажмите i для настроек', true); return; }
+    busy = true;
+    setStatus('обновляю плейлист…');
+    fetchConfig().then(function (list) {
+      if (!list.length) throw new Error('конфиг пустой');
+      setStatus('загружаю видео: ' + list[0].name);
+      return preloadBlob(list[0]).then(function (url0) {
+        playlist = list;
+        currentBlobUrl = url0;
+        play(0);
+        lastUpdateDay = todayStr();
+        saveLocal();
+        setStatus('обновлено: ' + list[0].name);
+      });
+    }).catch(function (e) {
+      showError('обновление не удалось: ' + e.message + ' — повторю через 10 мин');
+      setTimeout(function () { busy = false; dailyUpdate(); }, 10 * 60 * 1000);
+    }).then(function () { busy = false; });
+  }
+
+  function parseHHMM(s) {
+    var m = /^([0-2]?\d):([0-5]\d)$/.exec(String(s || '').trim());
+    if (!m) return null;
+    var h = Number(m[1]), mi = Number(m[2]);
+    if (h > 23) return null;
+    return h * 60 + mi;
+  }
+
+  setInterval(function () {
+    var d = new Date();
+    var now = d.getHours() * 60 + d.getMinutes();
+    var target = parseHHMM(cfg.updateTime);
+    if (target === null) target = 6 * 60;
+    if (now >= target && lastUpdateDay !== todayStr() && !busy) dailyUpdate();
+  }, 30000);
+
+  // ---- настройки (клавиша i или тройное нажатие в правом верхнем углу) ----
+  var cornerTaps = 0, cornerTimer = null;
+  function openPanel() {
+    inUrl.value = cfg.configUrl;
+    inTime.value = cfg.updateTime;
+    panel.style.display = 'flex';
+  }
+  function closePanel() { panel.style.display = 'none'; }
+
+  window.addEventListener('keydown', function (e) {
+    if (String(e.key).toLowerCase() === 'i') {
+      if (panel.style.display === 'flex') closePanel(); else openPanel();
+    }
+  });
+  document.getElementById('corner').addEventListener('click', function () {
+    cornerTaps++;
+    if (cornerTimer) clearTimeout(cornerTimer);
+    cornerTimer = setTimeout(function () { cornerTaps = 0; }, 800);
+    if (cornerTaps >= 3) { cornerTaps = 0; openPanel(); }
+  });
+
+  btnSave.addEventListener('click', function () {
+    cfg.configUrl = inUrl.value.trim();
+    if (parseHHMM(inTime.value) !== null) cfg.updateTime = inTime.value.trim();
+    lastUpdateDay = '';
+    saveLocal();
+    closePanel();
+    dailyUpdate();
+  });
+  btnClear.addEventListener('click', function () {
+    cfg = { configUrl: '', updateTime: '06:00' };
+    playlist = [];
+    saveLocal();
+    openPanel();
+  });
+  document.getElementById('cfgClose').addEventListener('click', closePanel);
+
+  // ---- старт ----
+  loadLocal();
+  setStatus('загрузка…');
+  if (playlist.length) play(0);
+  dailyUpdate();
+})();
+
+</script>
+</body>
+</html>
