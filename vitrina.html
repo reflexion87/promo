@@ -5,315 +5,305 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Витрина</title>
 <style>
-  html, body { margin:0; padding:0; height:100%; background:#000; overflow:hidden; }
-  #v { position:fixed; inset:0; width:100%; height:100%; object-fit:contain; background:#000; }
+  html, body {
+    margin: 0; padding: 0;
+    width: 100%; height: 100%;
+    background: #000;
+    overflow: hidden;
+    cursor: none; /* курсор спрятан по умолчанию */
+  }
+  body.show-cursor { cursor: default; }
+  #video {
+    width: 100%; height: 100%;
+    object-fit: cover;      /* заполнять экран без чёрных полос */
+    display: block;
+    background: #000;
+  }
   #status {
-    position:fixed; left:50%; bottom:6%; transform:translateX(-50%);
-    max-width:86%; background:rgba(20,20,20,.82); color:#fff;
-    font:16px/1.4 sans-serif; padding:10px 18px; border-radius:8px;
-    display:none; z-index:20; text-align:center; white-space:pre-line;
+    position: fixed;
+    left: 0; right: 0; bottom: 0;
+    padding: 14px 20px;
+    background: rgba(0,0,0,0.75);
+    color: #fff;
+    font-family: sans-serif;
+    font-size: 22px;
+    text-align: center;
+    display: none;
+    z-index: 50;
   }
   #hint {
-    position:fixed; left:50%; top:6%; transform:translateX(-50%);
-    background:rgba(20,20,20,.82); color:#fff; font:16px/1.4 sans-serif;
-    padding:10px 18px; border-radius:8px; display:none; z-index:20; text-align:center;
+    position: fixed;
+    top: 16px; right: 16px;
+    padding: 10px 16px;
+    background: rgba(0,0,0,0.6);
+    color: #fff;
+    font-family: sans-serif;
+    font-size: 18px;
+    border-radius: 8px;
+    display: none;
+    z-index: 40;
   }
-  #tapzone { position:fixed; top:0; right:0; width:120px; height:120px; z-index:30; }
+  /* Панель настроек */
   #panel {
-    position:fixed; top:50%; left:50%; transform:translate(-50%,-50%);
-    background:#fff; color:#222; border-radius:10px; padding:22px 24px;
-    width:min(560px, 88vw); z-index:40; display:none;
-    font:15px/1.5 sans-serif; box-shadow:0 8px 40px rgba(0,0,0,.6);
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.9);
+    color: #fff;
+    font-family: sans-serif;
+    display: none;
+    z-index: 100;
+    padding: 40px;
+    box-sizing: border-box;
   }
-  #panel h3 { margin:0 0 14px; font-size:18px; }
-  #panel label { display:block; margin:12px 0 4px; font-weight:bold; }
-  #panel input {
-    width:100%; box-sizing:border-box; padding:9px 10px; font-size:15px;
-    border:1px solid #bbb; border-radius:6px;
+  #panel.open { display: block; }
+  #panel h2 { font-size: 30px; margin: 0 0 24px; }
+  #panel label { font-size: 22px; display: block; margin: 18px 0 8px; }
+  #panel input[type=text] {
+    width: 100%;
+    max-width: 900px;
+    font-size: 22px;
+    padding: 12px;
+    border-radius: 6px;
+    border: 1px solid #555;
+    background: #111;
+    color: #fff;
+    box-sizing: border-box;
   }
-  #panel .note { margin:10px 0 0; color:#777; font-size:13px; }
-  #panel .btns { margin-top:18px; display:flex; gap:10px; flex-wrap:wrap; }
+  #panel .row { margin-top: 28px; }
   #panel button {
-    padding:10px 18px; font-size:15px; border-radius:6px; border:1px solid #bbb;
-    background:#f2f2f2; cursor:pointer;
+    font-size: 22px;
+    padding: 12px 26px;
+    margin-right: 16px;
+    border-radius: 6px;
+    border: 1px solid #666;
+    background: #222;
+    color: #fff;
   }
-  #panel button.primary { background:#2f6fed; border-color:#2f6fed; color:#fff; }
-  #panel .msg { margin-top:10px; color:#1a7d1a; min-height:1.2em; }
+  #panel button.primary { background: #0a6; border-color: #0a6; color: #fff; }
+  #panel .note { color: #aaa; font-size: 18px; margin-top: 24px; line-height: 1.5; }
 </style>
 </head>
 <body>
-<video id="v" playsinline preload="auto"></video>
+<video id="video" autoplay muted playsinline></video>
 <div id="status"></div>
-<div id="hint"></div>
-<div id="tapzone" title=""></div>
+<div id="hint">Нажмите любую кнопку пульта — включится звук</div>
+
 <div id="panel">
-  <h3>Настройки витрины</h3>
-  <label for="cfgInput">Адрес файла-конфига (config.json)</label>
-  <input id="cfgInput" type="text" placeholder="https://.../config.json">
-  <label for="timeInput">Время утреннего обновления</label>
-  <input id="timeInput" type="text" placeholder="06:30">
-  <div class="note">Окно не закрывается само. Закрыть: кнопка ниже, Esc или клавиша i.</div>
-  <div class="btns">
-    <button id="saveBtn" class="primary" type="button">Сохранить и перезагрузить конфиг</button>
-    <button id="closeBtn" type="button">Закрыть</button>
+  <h2>Настройки плеера</h2>
+  <label for="cfgUrl">Адрес файла конфигурации (config.json):</label>
+  <input type="text" id="cfgUrl" spellcheck="false">
+  <div class="row">
+    <button class="primary" id="btnSave">Сохранить и перезагрузить конфиг</button>
+    <button id="btnClose">Закрыть</button>
   </div>
-  <div class="msg" id="panelMsg"></div>
+  <p class="note">
+    Открыть/закрыть панель: клавиша «i» (или «ш» в русской раскладке),
+    либо три нажатия в правый верхний угол экрана.<br>
+    Панель не закрывается сама по таймауту.
+  </p>
 </div>
+
 <script>
 (function () {
   'use strict';
 
-  var video = document.getElementById('v');
-  var statusEl = document.getElementById('status');
-  var hintEl = document.getElementById('hint');
-  var panel = document.getElementById('panel');
-  var cfgInput = document.getElementById('cfgInput');
-  var timeInput = document.getElementById('timeInput');
-  var saveBtn = document.getElementById('saveBtn');
-  var closeBtn = document.getElementById('closeBtn');
-  var panelMsg = document.getElementById('panelMsg');
-  var tapzone = document.getElementById('tapzone');
+  var video      = document.getElementById('video');
+  var statusEl   = document.getElementById('status');
+  var hintEl     = document.getElementById('hint');
+  var panel      = document.getElementById('panel');
+  var cfgInput   = document.getElementById('cfgUrl');
+  var btnSave    = document.getElementById('btnSave');
+  var btnClose   = document.getElementById('btnClose');
 
-  var LS_CFG = 'vitrina_cfg';
-  var LS_TIME = 'vitrina_time';
-  var LS_LASTDAY = 'vitrina_lastday';
+  var CFG_KEY     = 'vitrina_cfg_url';
+  var videos      = [];          // текущий список роликов из конфига
+  var index       = 0;           // какой ролик играет сейчас
+  var updateTime  = '06:30';     // время утреннего обновления конфига
+  var lastRefreshDay = null;     // день последнего ежедневного обновления
+  var soundUnlocked  = false;
+  var tapTimes       = [];
 
-  var cfg = null;            // текущий конфиг
-  var index = 0;             // какой ролик играет
-  var lastDayChecked = null; // дата последнего утреннего обновления
-  var soundEnabled = false;
-  var statusTimer = null;
+  // ---------- служебные ----------
 
-  function showStatus(text, ms) {
+  function defaultCfgUrl() {
+    // config.json лежит рядом с плеером
+    var path = location.pathname.replace(/[^/]*$/, '');
+    return location.origin + path + 'config.json';
+  }
+
+  function cfgUrl() {
+    var q = location.search.match(/[?&]cfg=([^&]+)/);
+    if (q) return decodeURIComponent(q[1]);
+    return localStorage.getItem(CFG_KEY) || defaultCfgUrl();
+  }
+
+  function showStatus(text) {
     statusEl.textContent = text;
     statusEl.style.display = 'block';
-    if (statusTimer) clearTimeout(statusTimer);
-    if (ms) statusTimer = setTimeout(function () { statusEl.style.display = 'none'; }, ms);
   }
-  function hideStatus() {
-    if (statusTimer) clearTimeout(statusTimer);
-    statusEl.style.display = 'none';
-  }
+  function hideStatus() { statusEl.style.display = 'none'; }
 
-  /* ---------- адрес конфига ---------- */
-  function resolveCfgUrl() {
-    var p = new URLSearchParams(location.search);
-    var fromUrl = p.get('cfg');
-    if (fromUrl) { try { localStorage.setItem(LS_CFG, fromUrl); } catch (e) {} return fromUrl; }
-    try { var saved = localStorage.getItem(LS_CFG); if (saved) return saved; } catch (e) {}
-    return 'config.json'; // по умолчанию — рядом с плеером
-  }
+  // ---------- конфиг ----------
 
-  function fetchConfig(cb) {
-    var url = resolveCfgUrl();
-    var sep = url.indexOf('?') >= 0 ? '&' : '?';
-    fetch(url + sep + 't=' + Date.now(), { cache: 'no-store' })
-      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-      .then(function (data) { cb(null, data); })
-      .catch(function (err) { cb(err); });
-  }
-
-  /* ---------- буферизация и воспроизведение ---------- */
-  function preload(url, timeoutMs) {
-    return new Promise(function (resolve, reject) {
-      var t = document.createElement('video');
-      t.preload = 'auto';
-      var done = false;
-      function finish(ok, why) {
-        if (done) return; done = true;
-        try { t.removeAttribute('src'); t.load(); } catch (e) {}
-        if (ok) resolve(); else reject(new Error(why || 'preload failed'));
-      }
-      t.addEventListener('canplaythrough', function () { finish(true); });
-      t.addEventListener('error', function () { finish(false, 'ошибка загрузки видео'); });
-      setTimeout(function () { finish(true); }, timeoutMs || 120000);
-      t.src = url;
-    });
-  }
-
-  function playCurrent() {
-    if (!cfg || !cfg.videos || !cfg.videos.length) {
-      showStatus('В конфиге нет видео', 0);
-      return;
-    }
-    if (index >= cfg.videos.length) index = 0;
-    var item = cfg.videos[index];
-    video.src = item.url;
-    video.loop = cfg.videos.length === 1;
-    var p = video.play();
-    if (p && p.catch) p.catch(function () {
-      // автозапуск заблокирован — ждём первое касание/кнопку
-      hintEl.textContent = 'Нажмите любую кнопку пульта — включится звук и полный экран';
-      hintEl.style.display = 'block';
-    });
-  }
-
-  function firstUserAction() {
-    if (!soundEnabled) {
-      video.muted = false;
-      video.volume = 1;
-      soundEnabled = true;
-      hintEl.style.display = 'none';
-    }
-    var el = document.documentElement;
-    if (el.requestFullscreen) {
-      try { el.requestFullscreen(); } catch (e) {}
-    }
-    var p = video.play();
-    if (p && p.catch) p.catch(function () {});
-  }
-
-  video.addEventListener('ended', function () {
-    if (!video.loop) {
-      index = (index + 1) % cfg.videos.length;
-      playCurrent();
-    }
-  });
-  video.addEventListener('error', function () {
-    showStatus('Не удалось загрузить видео: ' + (video.currentSrc || ''), 15000);
-    // переходим к следующему через 10 секунд
-    setTimeout(function () {
-      if (cfg && cfg.videos && cfg.videos.length > 1) {
-        index = (index + 1) % cfg.videos.length;
-        playCurrent();
-      }
-    }, 10000);
-  });
-
-  /* ---------- утреннее обновление ---------- */
-  function checkMorningUpdate() {
-    var now = new Date();
-    var today = now.getFullYear() + '-' + (now.getMonth() + 1) + '-' + now.getDate();
-    var target = (cfg && cfg.updateTime) || getTimeSetting() || '06:30';
-    var hm = ('0' + now.getHours()).slice(-2) + ':' + ('0' + now.getMinutes()).slice(-2);
-    if (hm !== target) return;
-    if (lastDayChecked === today) return;
-    lastDayChecked = today;
-    try { localStorage.setItem(LS_LASTDAY, today); } catch (e) {}
-    showStatus('Утреннее обновление: проверяю конфиг...');
-    fetchConfig(function (err, data) {
-      if (err) { showStatus('Обновление не удалось: ' + err.message, 60000); return; }
-      var newUrl = data.videos && data.videos.length ? data.videos[0].url : null;
-      var oldUrl = cfg && cfg.videos && cfg.videos.length ? cfg.videos[index].url : null;
-      cfg = data;
-      if (newUrl && newUrl !== oldUrl) {
-        showStatus('Загружаю новое видео в буфер...');
-        preload(newUrl).then(function () {
-          index = 0;
-          playCurrent();
-          hideStatus();
-        }).catch(function (e2) {
-          showStatus('Новое видео не загрузилось: ' + e2.message, 60000);
-        });
-      } else {
-        hideStatus();
-      }
-    });
-  }
-
-  function getTimeSetting() {
-    try { return localStorage.getItem(LS_TIME); } catch (e) { return null; }
-  }
-  setInterval(checkMorningUpdate, 20000);
-
-  /* ---------- панель настроек ---------- */
-  var panelOpen = false;
-  function openPanel() {
-    panelOpen = true;
-    cfgInput.value = (function () {
-      try { return localStorage.getItem(LS_CFG) || ''; } catch (e) { return ''; }
-    })();
-    timeInput.value = getTimeSetting() || '';
-    panelMsg.textContent = '';
-    panel.style.display = 'block';
-    // не переводим фокус автоматически: чтобы буква i не сразу в поле, а по желанию
-  }
-  function closePanel() {
-    panelOpen = false;
-    panel.style.display = 'none';
-  }
-  function savePanel() {
-    var u = cfgInput.value.trim();
-    var t = timeInput.value.trim();
-    if (t && !/^\d{1,2}:\d{2}$/.test(t)) { panelMsg.textContent = 'Время в формате ЧЧ:ММ, например 06:30'; return; }
-    try {
-      if (u) localStorage.setItem(LS_CFG, u); else localStorage.removeItem(LS_CFG);
-      if (t) localStorage.setItem(LS_TIME, t); else localStorage.removeItem(LS_TIME);
-    } catch (e) { panelMsg.textContent = 'Не удалось сохранить: ' + e.message; return; }
-    panelMsg.textContent = 'Сохранено. Перезагружаю конфиг...';
-    fetchConfig(function (err, data) {
-      if (err) { panelMsg.textContent = 'Ошибка конфига: ' + err.message; return; }
-      cfg = data;
-      index = 0;
-      closePanel();
-      playCurrent();
-      hideStatus();
-    });
-  }
-  saveBtn.addEventListener('click', function () { savePanel(); saveBtn.blur(); });
-  closeBtn.addEventListener('click', function () { closePanel(); });
-
-  /* ---------- клавиатура/пульт ---------- */
-  function isTyping(el) {
-    if (!el) return false;
-    var tag = (el.tagName || '').toLowerCase();
-    if (tag === 'input' || tag === 'textarea' || tag === 'select') return true;
-    return !!(el.isContentEditable);
-  }
-
-  document.addEventListener('keydown', function (e) {
-    if (panelOpen) {
-      if (isTyping(e.target)) {
-        if (e.key === 'Escape') { closePanel(); }
-        if (e.key === 'Enter' && e.target === cfgInput) { savePanel(); }
-        return; // НЕ реагируем на буквы, пока печатаем
-      }
-      if (e.key === 'Escape' || e.key === 'i' || e.key === 'I' || e.key === 'ш' || e.key === 'Ш') {
-        closePanel();
-        e.preventDefault();
+  function loadConfig(thenPlay) {
+    showStatus('Загрузка конфигурации…');
+    var xhr = new XMLHttpRequest();
+    xhr.open('GET', cfgUrl() + '?t=' + Date.now(), true);
+    xhr.onload = function () {
+      if (xhr.status !== 200) {
+        showStatus('Конфиг не загрузился (HTTP ' + xhr.status + '). Повтор через 60 сек.');
+        setTimeout(function () { loadConfig(thenPlay); }, 60000);
         return;
       }
-      return;
-    }
-    // вне панели: i открывает настройки, прочие клавиши — жест пользователя
-    if (e.key === 'i' || e.key === 'I' || e.key === 'ш' || e.key === 'Ш') {
-      openPanel();
-      e.preventDefault();
-      return;
-    }
-    firstUserAction();
-  });
+      var cfg;
+      try { cfg = JSON.parse(xhr.responseText); }
+      catch (e) {
+        showStatus('Ошибка в конфиге: ' + e.message + '. Повтор через 60 сек.');
+        setTimeout(function () { loadConfig(thenPlay); }, 60000);
+        return;
+      }
+      if (!cfg.videos || !cfg.videos.length) {
+        showStatus('В конфиге нет роликов. Повтор через 60 сек.');
+        setTimeout(function () { loadConfig(thenPlay); }, 60000);
+        return;
+      }
+      if (cfg.updateTime) updateTime = cfg.updateTime;
+      videos = cfg.videos;
+      index = index % videos.length;
+      hideStatus();
+      if (thenPlay) thenPlay();
+    };
+    xhr.onerror = function () {
+      showStatus('Нет связи с хостингом. Повтор через 60 сек.');
+      setTimeout(function () { loadConfig(thenPlay); }, 60000);
+    };
+    xhr.send();
+  }
 
-  /* тройное нажатие мышью/тапом в правом верхнем углу */
-  var taps = [];
-  tapzone.addEventListener('click', function () {
+  // ---------- воспроизведение ----------
+
+  function play(indexToPlay) {
+    index = indexToPlay % videos.length;
+    var url = videos[index].url;
+    showStatus('Загрузка видео…');
+
+    // ставим источник заранее и ждём полной готовности к проигрыванию,
+    // чтобы витрина не играла обрывками
+    video.src = url;
+    video.load();
+
+    var ready = false;
+    function onCanPlay() {
+      if (ready) return;
+      ready = true;
+      hideStatus();
+      video.play().catch(function () { /* ждём жеста пользователя */ });
+    }
+    video.oncanplaythrough = onCanPlay;
+    video.onerror = function () {
+      showStatus('Видео не загрузилось: ' + url + '. Повтор через 60 сек.');
+      setTimeout(function () { play(index); }, 60000);
+    };
+  }
+
+  video.onended = function () { play(index + 1); };
+
+  // ---------- ежедневное обновление ----------
+
+  function checkDailyUpdate() {
+    var now = new Date();
+    var day = now.toDateString();
+    var hm  = ('0' + now.getHours()).slice(-2) + ':' +
+              ('0' + now.getMinutes()).slice(-2);
+    if (lastRefreshDay === day) return;
+    if (hm >= updateTime) {
+      lastRefreshDay = day;
+      showStatus('Ежедневное обновление…');
+      loadConfig(function () { play(index); });
+    }
+  }
+  setInterval(checkDailyUpdate, 30000);
+
+  // ---------- звук и полноэкранный режим ----------
+
+  function unlock() {
+    if (soundUnlocked) return;
+    soundUnlocked = true;
+    video.muted = false;
+    video.volume = 1;
+    hintEl.style.display = 'none';
+    var req = video.requestFullscreen || video.webkitRequestFullscreen;
+    if (req) { try { req.call(video); } catch (e) {} }
+  }
+
+  hintEl.style.display = 'block';
+  setTimeout(function () { hintEl.style.display = 'none'; }, 15000);
+
+  // ---------- панель настроек ----------
+
+  function openPanel() {
+    cfgInput.value = cfgUrl();
+    panel.classList.add('open');
+  }
+  function closePanel() { panel.classList.remove('open'); }
+  function panelOpen()  { return panel.classList.contains('open'); }
+
+  btnSave.onclick = function () {
+    var v = cfgInput.value.trim();
+    if (v) {
+      localStorage.setItem(CFG_KEY, v);
+      closePanel();
+      index = 0;
+      loadConfig(function () { play(0); });
+    }
+  };
+  btnClose.onclick = closePanel;
+
+  // тройное нажатие в правом верхнем углу открывает настройки
+  document.addEventListener('pointerdown', function (e) {
     var now = Date.now();
-    taps = taps.filter(function (t) { return now - t < 700; });
-    taps.push(now);
-    if (taps.length >= 3) {
-      taps = [];
-      if (panelOpen) closePanel(); else openPanel();
+    if (e.clientX > window.innerWidth - 120 &&
+        e.clientY < 120) {
+      tapTimes.push(now);
+      tapTimes = tapTimes.filter(function (t) { return now - t < 1500; });
+      if (tapTimes.length >= 3) { tapTimes = []; unlock(); openPanel(); }
+    } else {
+      tapTimes = [];
     }
-  });
-  document.addEventListener('click', function (e) {
-    if (panelOpen) return;
-    if (e.target === tapzone) return;
-    firstUserAction();
+    unlock(); // любой тап тоже включает звук, если ещё не включён
   });
 
-  /* ---------- старт ---------- */
-  lastDayChecked = (function () {
-    try { return localStorage.getItem(LS_LASTDAY); } catch (e) { return null; }
-  })();
+  // ---------- клавиатура ----------
 
-  fetchConfig(function (err, data) {
-    if (err) {
-      showStatus('Не удалось загрузить конфиг: ' + err.message + '\nАдрес: ' + resolveCfgUrl() + '\nОткройте настройки (клавиша i или 3 нажатия в правом верхнем углу).', 0);
+  document.addEventListener('keydown', function (e) {
+    var typing = (e.target === cfgInput);
+    if (e.key === 'Escape') { closePanel(); return; }
+    if (typing) return; // в поле ввода клавиши не управляют плеером
+
+    if (e.key === 'i' || e.key === 'I' ||
+        e.key === 'ш' || e.key === 'Ш' ||
+        e.key === 'i'.toUpperCase()) {
+      if (panelOpen()) closePanel(); else openPanel();
       return;
     }
-    cfg = data;
-    playCurrent();
+    unlock();
+    if (!panelOpen() && video.paused) video.play().catch(function () {});
   });
+
+  // ---------- курсор: прячем через 3 секунды без движения ----------
+
+  var cursorTimer = null;
+  document.addEventListener('mousemove', function () {
+    document.body.classList.add('show-cursor');
+    if (cursorTimer) clearTimeout(cursorTimer);
+    cursorTimer = setTimeout(function () {
+      document.body.classList.remove('show-cursor');
+    }, 3000);
+  });
+
+  // ---------- старт ----------
+
+  loadConfig(function () { play(0); });
 })();
 </script>
 </body>
