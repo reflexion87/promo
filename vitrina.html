@@ -5,298 +5,316 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Витрина</title>
 <style>
-  html, body { margin:0; padding:0; width:100%; height:100%; background:#000; overflow:hidden; cursor:none; }
-  #player { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; background:#000; }
-  #status { position:absolute; right:16px; bottom:12px; color:#dfe3e8; background:rgba(0,0,0,.55);
-    font:16px/1.4 sans-serif; padding:6px 12px; border-radius:8px; display:none; max-width:70%; z-index:5; }
-  #status.err { color:#ffd2d2; }
-  #corner { position:absolute; top:0; right:0; width:120px; height:120px; z-index:6; }
-  #panel { position:absolute; inset:0; display:none; align-items:center; justify-content:center;
-    background:rgba(0,0,0,.82); z-index:10; font-family:sans-serif; }
-  #panel .box { background:#1b1f24; color:#eef1f4; padding:28px 32px; border-radius:14px; min-width:420px; }
-  #panel h2 { margin:0 0 18px; font-size:20px; font-weight:600; }
-  #panel label { display:block; margin:14px 0 6px; font-size:14px; color:#aab3bd; }
-  #panel input { width:100%; box-sizing:border-box; padding:10px 12px; font-size:16px;
-    border:1px solid #3a434d; border-radius:8px; background:#101418; color:#eef1f4; }
-  #panel .row { display:flex; gap:10px; margin-top:20px; }
-  #panel button { flex:1; padding:10px 14px; font-size:15px; border:0; border-radius:8px;
-    background:#3f8cff; color:#fff; cursor:pointer; }
-  #panel button.sec { background:#2c333b; }
-  #panel .hint { margin-top:16px; font-size:13px; color:#8b949e; line-height:1.5; }
+  html, body { margin:0; padding:0; height:100%; background:#000; overflow:hidden; }
+  #v { position:fixed; inset:0; width:100%; height:100%; object-fit:contain; background:#000; }
+  #status {
+    position:fixed; left:50%; bottom:6%; transform:translateX(-50%);
+    max-width:86%; background:rgba(20,20,20,.82); color:#fff;
+    font:16px/1.4 sans-serif; padding:10px 18px; border-radius:8px;
+    display:none; z-index:20; text-align:center; white-space:pre-line;
+  }
+  #hint {
+    position:fixed; left:50%; top:6%; transform:translateX(-50%);
+    background:rgba(20,20,20,.82); color:#fff; font:16px/1.4 sans-serif;
+    padding:10px 18px; border-radius:8px; display:none; z-index:20; text-align:center;
+  }
+  #tapzone { position:fixed; top:0; right:0; width:120px; height:120px; z-index:30; }
+  #panel {
+    position:fixed; top:50%; left:50%; transform:translate(-50%,-50%);
+    background:#fff; color:#222; border-radius:10px; padding:22px 24px;
+    width:min(560px, 88vw); z-index:40; display:none;
+    font:15px/1.5 sans-serif; box-shadow:0 8px 40px rgba(0,0,0,.6);
+  }
+  #panel h3 { margin:0 0 14px; font-size:18px; }
+  #panel label { display:block; margin:12px 0 4px; font-weight:bold; }
+  #panel input {
+    width:100%; box-sizing:border-box; padding:9px 10px; font-size:15px;
+    border:1px solid #bbb; border-radius:6px;
+  }
+  #panel .note { margin:10px 0 0; color:#777; font-size:13px; }
+  #panel .btns { margin-top:18px; display:flex; gap:10px; flex-wrap:wrap; }
+  #panel button {
+    padding:10px 18px; font-size:15px; border-radius:6px; border:1px solid #bbb;
+    background:#f2f2f2; cursor:pointer;
+  }
+  #panel button.primary { background:#2f6fed; border-color:#2f6fed; color:#fff; }
+  #panel .msg { margin-top:10px; color:#1a7d1a; min-height:1.2em; }
 </style>
 </head>
 <body>
-  <video id="player" playsinline></video>
-  <div id="status"></div>
-  <div id="corner"></div>
-  <div id="panel">
-    <div class="box">
-      <h2>Настройки витрины</h2>
-      <label>Адрес config.json</label>
-      <input id="cfgUrl" placeholder="https://example.com/config.json">
-      <label>Время ежедневного обновления</label>
-      <input id="cfgTime" placeholder="06:00">
-      <div class="row">
-        <button id="cfgSave">Сохранить и обновить</button>
-        <button id="cfgClose" class="sec">Закрыть</button>
-        <button id="cfgClear" class="sec">Сбросить</button>
-      </div>
-      <div class="hint">Открыть/скрыть панель — клавиша «i» или три нажатия в правом верхнем углу экрана.</div>
-    </div>
+<video id="v" playsinline preload="auto"></video>
+<div id="status"></div>
+<div id="hint"></div>
+<div id="tapzone" title=""></div>
+<div id="panel">
+  <h3>Настройки витрины</h3>
+  <label for="cfgInput">Адрес файла-конфига (config.json)</label>
+  <input id="cfgInput" type="text" placeholder="https://.../config.json">
+  <label for="timeInput">Время утреннего обновления</label>
+  <input id="timeInput" type="text" placeholder="06:30">
+  <div class="note">Окно не закрывается само. Закрыть: кнопка ниже, Esc или клавиша i.</div>
+  <div class="btns">
+    <button id="saveBtn" class="primary" type="button">Сохранить и перезагрузить конфиг</button>
+    <button id="closeBtn" type="button">Закрыть</button>
   </div>
+  <div class="msg" id="panelMsg"></div>
+</div>
 <script>
-
 (function () {
   'use strict';
 
-  var LS_KEY = 'kiosk_cfg_v1';
-  var MAX_BLOB = 600 * 1024 * 1024; // не держим в памяти файлы больше 600 МБ — играем напрямую по ссылке
-
-  var cfg = { configUrl: '', updateTime: '06:00' };
-  var playlist = [];
-  var idx = 0;
-  var currentBlobUrl = null;
-  var lastUpdateDay = '';
-  var busy = false;
-
-  var video = document.getElementById('player');
+  var video = document.getElementById('v');
   var statusEl = document.getElementById('status');
+  var hintEl = document.getElementById('hint');
   var panel = document.getElementById('panel');
-  var inUrl = document.getElementById('cfgUrl');
-  var inTime = document.getElementById('cfgTime');
-  var btnSave = document.getElementById('cfgSave');
-  var btnClear = document.getElementById('cfgClear');
+  var cfgInput = document.getElementById('cfgInput');
+  var timeInput = document.getElementById('timeInput');
+  var saveBtn = document.getElementById('saveBtn');
+  var closeBtn = document.getElementById('closeBtn');
+  var panelMsg = document.getElementById('panelMsg');
+  var tapzone = document.getElementById('tapzone');
 
-  function pad(n) { return (n < 10 ? '0' : '') + n; }
-  function todayStr() {
-    var d = new Date();
-    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
-  }
-  function timeStr() {
-    var d = new Date();
-    return pad(d.getHours()) + ':' + pad(d.getMinutes());
-  }
+  var LS_CFG = 'vitrina_cfg';
+  var LS_TIME = 'vitrina_time';
+  var LS_LASTDAY = 'vitrina_lastday';
 
+  var cfg = null;            // текущий конфиг
+  var index = 0;             // какой ролик играет
+  var lastDayChecked = null; // дата последнего утреннего обновления
+  var soundEnabled = false;
   var statusTimer = null;
-  function setStatus(text, sticky) {
-    statusEl.textContent = timeStr() + '  ' + text;
+
+  function showStatus(text, ms) {
+    statusEl.textContent = text;
     statusEl.style.display = 'block';
     if (statusTimer) clearTimeout(statusTimer);
-    if (!sticky) statusTimer = setTimeout(function () {
-      if (!statusEl.classList.contains('err')) statusEl.style.display = 'none';
-    }, 8000);
+    if (ms) statusTimer = setTimeout(function () { statusEl.style.display = 'none'; }, ms);
   }
   function hideStatus() {
-    statusEl.classList.remove('err');
+    if (statusTimer) clearTimeout(statusTimer);
     statusEl.style.display = 'none';
   }
-  function showError(text) {
-    statusEl.classList.add('err');
-    setStatus(text, true);
+
+  /* ---------- адрес конфига ---------- */
+  function resolveCfgUrl() {
+    var p = new URLSearchParams(location.search);
+    var fromUrl = p.get('cfg');
+    if (fromUrl) { try { localStorage.setItem(LS_CFG, fromUrl); } catch (e) {} return fromUrl; }
+    try { var saved = localStorage.getItem(LS_CFG); if (saved) return saved; } catch (e) {}
+    return 'config.json'; // по умолчанию — рядом с плеером
   }
 
-  // ---- конфигурация ----
-  function loadLocal() {
-    try {
-      var raw = localStorage.getItem(LS_KEY);
-      if (raw) {
-        var c = JSON.parse(raw);
-        if (c && c.configUrl) cfg.configUrl = String(c.configUrl);
-        if (c && c.updateTime) cfg.updateTime = String(c.updateTime);
-        if (c && Array.isArray(c.videos)) playlist = c.videos.slice();
+  function fetchConfig(cb) {
+    var url = resolveCfgUrl();
+    var sep = url.indexOf('?') >= 0 ? '&' : '?';
+    fetch(url + sep + 't=' + Date.now(), { cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (data) { cb(null, data); })
+      .catch(function (err) { cb(err); });
+  }
+
+  /* ---------- буферизация и воспроизведение ---------- */
+  function preload(url, timeoutMs) {
+    return new Promise(function (resolve, reject) {
+      var t = document.createElement('video');
+      t.preload = 'auto';
+      var done = false;
+      function finish(ok, why) {
+        if (done) return; done = true;
+        try { t.removeAttribute('src'); t.load(); } catch (e) {}
+        if (ok) resolve(); else reject(new Error(why || 'preload failed'));
       }
-    } catch (e) { /* пусто — играем по умолчанию */ }
-    // конфиг можно передать и через адрес: ...?cfg=https://site/config.json
-    try {
-      var m = new URLSearchParams(location.search).get('cfg');
-      if (m) {
-        cfg.configUrl = m;
-        localStorage.setItem(LS_KEY, JSON.stringify(cfg));
-      }
-    } catch (e) { /* игнорируем */ }
-  }
-
-  function saveLocal() {
-    try {
-      localStorage.setItem(LS_KEY, JSON.stringify({
-        configUrl: cfg.configUrl,
-        updateTime: cfg.updateTime,
-        videos: playlist
-      }));
-    } catch (e) { /* переполнение хранилища — не критично */ }
-  }
-
-  function normalize(list) {
-    var out = [];
-    for (var i = 0; i < list.length; i++) {
-      var it = list[i];
-      if (typeof it === 'string' && it) out.push({ name: it.split('/').pop(), url: it });
-      else if (it && it.url) out.push({ name: it.name || it.url.split('/').pop(), url: it.url });
-    }
-    return out;
-  }
-
-  function fetchConfig() {
-    var u = cfg.configUrl;
-    if (!u) return Promise.reject(new Error('адрес конфига не задан'));
-    u += (u.indexOf('?') >= 0 ? '&' : '?') + 't=' + Date.now();
-    return fetch(u, { cache: 'no-store' }).then(function (r) {
-      if (!r.ok) throw new Error('конфиг недоступен, код ' + r.status);
-      return r.json();
-    }).then(function (j) {
-      if (j && j.updateTime) cfg.updateTime = String(j.updateTime);
-      var list = j && (j.videos || j.playlist || j.files) || [];
-      return normalize(list);
+      t.addEventListener('canplaythrough', function () { finish(true); });
+      t.addEventListener('error', function () { finish(false, 'ошибка загрузки видео'); });
+      setTimeout(function () { finish(true); }, timeoutMs || 120000);
+      t.src = url;
     });
   }
 
-  // ---- предварительная загрузка видео в буфер ----
-  function preloadBlob(item) {
-    return fetch(item.url, { cache: 'force-cache' }).then(function (r) {
-      if (!r.ok) throw new Error('видео недоступно, код ' + r.status);
-      var len = Number(r.headers.get('content-length') || 0);
-      if (len && len > MAX_BLOB) return null; // слишком большой — играем потоком
-      return r.blob();
-    }).then(function (blob) {
-      if (!blob) return null;
-      return URL.createObjectURL(blob);
-    });
-  }
-
-  // ---- воспроизведение ----
-  function releaseBlob() {
-    if (currentBlobUrl) {
-      try { URL.revokeObjectURL(currentBlobUrl); } catch (e) { /* уже освобождён */ }
-      currentBlobUrl = null;
+  function playCurrent() {
+    if (!cfg || !cfg.videos || !cfg.videos.length) {
+      showStatus('В конфиге нет видео', 0);
+      return;
     }
-  }
-
-  function play(i) {
-    if (!playlist.length) return;
-    idx = (i + playlist.length) % playlist.length;
-    releaseBlob();
-    video.removeAttribute('src');
-    video.src = playlist[idx].url;
+    if (index >= cfg.videos.length) index = 0;
+    var item = cfg.videos[index];
+    video.src = item.url;
+    video.loop = cfg.videos.length === 1;
     var p = video.play();
     if (p && p.catch) p.catch(function () {
-      // автозапуск со звуком заблокирован — пробуем без звука
-      video.muted = true;
-      var p2 = video.play();
-      if (p2 && p2.catch) p2.catch(function () {
-        showError('нажмите любую кнопку пульта, чтобы начать показ');
-      });
+      // автозапуск заблокирован — ждём первое касание/кнопку
+      hintEl.textContent = 'Нажмите любую кнопку пульта — включится звук и полный экран';
+      hintEl.style.display = 'block';
     });
-    if (playlist.length > 1) video.loop = false; else video.loop = true;
-    setStatus('играет: ' + playlist[idx].name);
+  }
+
+  function firstUserAction() {
+    if (!soundEnabled) {
+      video.muted = false;
+      video.volume = 1;
+      soundEnabled = true;
+      hintEl.style.display = 'none';
+    }
+    var el = document.documentElement;
+    if (el.requestFullscreen) {
+      try { el.requestFullscreen(); } catch (e) {}
+    }
+    var p = video.play();
+    if (p && p.catch) p.catch(function () {});
   }
 
   video.addEventListener('ended', function () {
-    if (playlist.length > 1) play(idx + 1);
-    else play(idx);
+    if (!video.loop) {
+      index = (index + 1) % cfg.videos.length;
+      playCurrent();
+    }
   });
   video.addEventListener('error', function () {
-    showError('ошибка видео, повтор через 30 с');
-    setTimeout(function () { play(idx); }, 30000);
+    showStatus('Не удалось загрузить видео: ' + (video.currentSrc || ''), 15000);
+    // переходим к следующему через 10 секунд
+    setTimeout(function () {
+      if (cfg && cfg.videos && cfg.videos.length > 1) {
+        index = (index + 1) % cfg.videos.length;
+        playCurrent();
+      }
+    }, 10000);
   });
 
-  // разблокировка звука и полноэкранного режима первым нажатием
-  function userGesture() {
-    video.muted = false;
-    var p = video.play();
-    if (p && p.catch) p.catch(function () { /* видео играет без звука */ });
-    var el = document.documentElement;
-    var fs = el.requestFullscreen || el.webkitRequestFullscreen;
-    if (fs && !document.fullscreenElement) {
-      try { fs.call(el); } catch (e) { /* не критично */ }
-    }
-    hideStatus();
-  }
-  window.addEventListener('keydown', userGesture, { once: false });
-  window.addEventListener('pointerdown', userGesture, { once: false });
-
-  // ---- ежедневное обновление ----
-  function dailyUpdate() {
-    if (busy) return;
-    if (!cfg.configUrl) { setStatus('конфиг не задан: нажмите i для настроек', true); return; }
-    busy = true;
-    setStatus('обновляю плейлист…');
-    fetchConfig().then(function (list) {
-      if (!list.length) throw new Error('конфиг пустой');
-      setStatus('загружаю видео: ' + list[0].name);
-      return preloadBlob(list[0]).then(function (url0) {
-        playlist = list;
-        currentBlobUrl = url0;
-        play(0);
-        lastUpdateDay = todayStr();
-        saveLocal();
-        setStatus('обновлено: ' + list[0].name);
-      });
-    }).catch(function (e) {
-      showError('обновление не удалось: ' + e.message + ' — повторю через 10 мин');
-      setTimeout(function () { busy = false; dailyUpdate(); }, 10 * 60 * 1000);
-    }).then(function () { busy = false; });
+  /* ---------- утреннее обновление ---------- */
+  function checkMorningUpdate() {
+    var now = new Date();
+    var today = now.getFullYear() + '-' + (now.getMonth() + 1) + '-' + now.getDate();
+    var target = (cfg && cfg.updateTime) || getTimeSetting() || '06:30';
+    var hm = ('0' + now.getHours()).slice(-2) + ':' + ('0' + now.getMinutes()).slice(-2);
+    if (hm !== target) return;
+    if (lastDayChecked === today) return;
+    lastDayChecked = today;
+    try { localStorage.setItem(LS_LASTDAY, today); } catch (e) {}
+    showStatus('Утреннее обновление: проверяю конфиг...');
+    fetchConfig(function (err, data) {
+      if (err) { showStatus('Обновление не удалось: ' + err.message, 60000); return; }
+      var newUrl = data.videos && data.videos.length ? data.videos[0].url : null;
+      var oldUrl = cfg && cfg.videos && cfg.videos.length ? cfg.videos[index].url : null;
+      cfg = data;
+      if (newUrl && newUrl !== oldUrl) {
+        showStatus('Загружаю новое видео в буфер...');
+        preload(newUrl).then(function () {
+          index = 0;
+          playCurrent();
+          hideStatus();
+        }).catch(function (e2) {
+          showStatus('Новое видео не загрузилось: ' + e2.message, 60000);
+        });
+      } else {
+        hideStatus();
+      }
+    });
   }
 
-  function parseHHMM(s) {
-    var m = /^([0-2]?\d):([0-5]\d)$/.exec(String(s || '').trim());
-    if (!m) return null;
-    var h = Number(m[1]), mi = Number(m[2]);
-    if (h > 23) return null;
-    return h * 60 + mi;
+  function getTimeSetting() {
+    try { return localStorage.getItem(LS_TIME); } catch (e) { return null; }
   }
+  setInterval(checkMorningUpdate, 20000);
 
-  setInterval(function () {
-    var d = new Date();
-    var now = d.getHours() * 60 + d.getMinutes();
-    var target = parseHHMM(cfg.updateTime);
-    if (target === null) target = 6 * 60;
-    if (now >= target && lastUpdateDay !== todayStr() && !busy) dailyUpdate();
-  }, 30000);
-
-  // ---- настройки (клавиша i или тройное нажатие в правом верхнем углу) ----
-  var cornerTaps = 0, cornerTimer = null;
+  /* ---------- панель настроек ---------- */
+  var panelOpen = false;
   function openPanel() {
-    inUrl.value = cfg.configUrl;
-    inTime.value = cfg.updateTime;
-    panel.style.display = 'flex';
+    panelOpen = true;
+    cfgInput.value = (function () {
+      try { return localStorage.getItem(LS_CFG) || ''; } catch (e) { return ''; }
+    })();
+    timeInput.value = getTimeSetting() || '';
+    panelMsg.textContent = '';
+    panel.style.display = 'block';
+    // не переводим фокус автоматически: чтобы буква i не сразу в поле, а по желанию
   }
-  function closePanel() { panel.style.display = 'none'; }
+  function closePanel() {
+    panelOpen = false;
+    panel.style.display = 'none';
+  }
+  function savePanel() {
+    var u = cfgInput.value.trim();
+    var t = timeInput.value.trim();
+    if (t && !/^\d{1,2}:\d{2}$/.test(t)) { panelMsg.textContent = 'Время в формате ЧЧ:ММ, например 06:30'; return; }
+    try {
+      if (u) localStorage.setItem(LS_CFG, u); else localStorage.removeItem(LS_CFG);
+      if (t) localStorage.setItem(LS_TIME, t); else localStorage.removeItem(LS_TIME);
+    } catch (e) { panelMsg.textContent = 'Не удалось сохранить: ' + e.message; return; }
+    panelMsg.textContent = 'Сохранено. Перезагружаю конфиг...';
+    fetchConfig(function (err, data) {
+      if (err) { panelMsg.textContent = 'Ошибка конфига: ' + err.message; return; }
+      cfg = data;
+      index = 0;
+      closePanel();
+      playCurrent();
+      hideStatus();
+    });
+  }
+  saveBtn.addEventListener('click', function () { savePanel(); saveBtn.blur(); });
+  closeBtn.addEventListener('click', function () { closePanel(); });
 
-  window.addEventListener('keydown', function (e) {
-    if (String(e.key).toLowerCase() === 'i') {
-      if (panel.style.display === 'flex') closePanel(); else openPanel();
+  /* ---------- клавиатура/пульт ---------- */
+  function isTyping(el) {
+    if (!el) return false;
+    var tag = (el.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select') return true;
+    return !!(el.isContentEditable);
+  }
+
+  document.addEventListener('keydown', function (e) {
+    if (panelOpen) {
+      if (isTyping(e.target)) {
+        if (e.key === 'Escape') { closePanel(); }
+        if (e.key === 'Enter' && e.target === cfgInput) { savePanel(); }
+        return; // НЕ реагируем на буквы, пока печатаем
+      }
+      if (e.key === 'Escape' || e.key === 'i' || e.key === 'I' || e.key === 'ш' || e.key === 'Ш') {
+        closePanel();
+        e.preventDefault();
+        return;
+      }
+      return;
+    }
+    // вне панели: i открывает настройки, прочие клавиши — жест пользователя
+    if (e.key === 'i' || e.key === 'I' || e.key === 'ш' || e.key === 'Ш') {
+      openPanel();
+      e.preventDefault();
+      return;
+    }
+    firstUserAction();
+  });
+
+  /* тройное нажатие мышью/тапом в правом верхнем углу */
+  var taps = [];
+  tapzone.addEventListener('click', function () {
+    var now = Date.now();
+    taps = taps.filter(function (t) { return now - t < 700; });
+    taps.push(now);
+    if (taps.length >= 3) {
+      taps = [];
+      if (panelOpen) closePanel(); else openPanel();
     }
   });
-  document.getElementById('corner').addEventListener('click', function () {
-    cornerTaps++;
-    if (cornerTimer) clearTimeout(cornerTimer);
-    cornerTimer = setTimeout(function () { cornerTaps = 0; }, 800);
-    if (cornerTaps >= 3) { cornerTaps = 0; openPanel(); }
+  document.addEventListener('click', function (e) {
+    if (panelOpen) return;
+    if (e.target === tapzone) return;
+    firstUserAction();
   });
 
-  btnSave.addEventListener('click', function () {
-    cfg.configUrl = inUrl.value.trim();
-    if (parseHHMM(inTime.value) !== null) cfg.updateTime = inTime.value.trim();
-    lastUpdateDay = '';
-    saveLocal();
-    closePanel();
-    dailyUpdate();
-  });
-  btnClear.addEventListener('click', function () {
-    cfg = { configUrl: '', updateTime: '06:00' };
-    playlist = [];
-    saveLocal();
-    openPanel();
-  });
-  document.getElementById('cfgClose').addEventListener('click', closePanel);
+  /* ---------- старт ---------- */
+  lastDayChecked = (function () {
+    try { return localStorage.getItem(LS_LASTDAY); } catch (e) { return null; }
+  })();
 
-  // ---- старт ----
-  loadLocal();
-  setStatus('загрузка…');
-  if (playlist.length) play(0);
-  dailyUpdate();
+  fetchConfig(function (err, data) {
+    if (err) {
+      showStatus('Не удалось загрузить конфиг: ' + err.message + '\nАдрес: ' + resolveCfgUrl() + '\nОткройте настройки (клавиша i или 3 нажатия в правом верхнем углу).', 0);
+      return;
+    }
+    cfg = data;
+    playCurrent();
+  });
 })();
-
 </script>
 </body>
 </html>
